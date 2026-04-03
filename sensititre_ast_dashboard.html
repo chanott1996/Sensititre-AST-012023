@@ -1,0 +1,229 @@
+
+<style>
+* { box-sizing: border-box; margin: 0; padding: 0; }
+body { font-family: var(--font-sans); }
+.dash { padding: 1rem 0; }
+.kpi-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin-bottom: 1.5rem; }
+.kpi { background: var(--color-background-secondary); border-radius: var(--border-radius-md); padding: 14px 16px; }
+.kpi-label { font-size: 12px; color: var(--color-text-secondary); margin-bottom: 6px; }
+.kpi-val { font-size: 22px; font-weight: 500; color: var(--color-text-primary); }
+.kpi-sub { font-size: 11px; color: var(--color-text-tertiary); margin-top: 2px; }
+.charts-row { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-bottom: 14px; }
+.card { background: var(--color-background-primary); border: 0.5px solid var(--color-border-tertiary); border-radius: var(--border-radius-lg); padding: 1rem 1.25rem; }
+.card-title { font-size: 13px; font-weight: 500; color: var(--color-text-secondary); margin-bottom: 12px; text-transform: uppercase; letter-spacing: 0.04em; }
+.filter-row { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 1rem; align-items: center; }
+.filter-label { font-size: 12px; color: var(--color-text-secondary); }
+select { font-size: 12px; padding: 5px 8px; border-radius: var(--border-radius-md); border: 0.5px solid var(--color-border-secondary); background: var(--color-background-primary); color: var(--color-text-primary); cursor: pointer; }
+.legend { display: flex; gap: 12px; flex-wrap: wrap; margin-bottom: 8px; font-size: 11px; color: var(--color-text-secondary); }
+.leg-dot { width: 10px; height: 10px; border-radius: 2px; display: inline-block; margin-right: 4px; }
+canvas { display: block; }
+.full-card { margin-bottom: 14px; }
+.abx-grid { display: grid; grid-template-columns: 1fr; gap: 4px; }
+.abx-row { display: flex; align-items: center; gap: 8px; font-size: 12px; }
+.abx-name { width: 65px; color: var(--color-text-secondary); flex-shrink: 0; }
+.abx-bar-wrap { flex: 1; height: 14px; background: var(--color-background-secondary); border-radius: 3px; overflow: hidden; display: flex; }
+.abx-r { height: 100%; background: #e24b4a; }
+.abx-i { height: 100%; background: #ef9f27; }
+.abx-s { height: 100%; background: #639922; }
+.abx-pct { width: 38px; text-align: right; font-size: 11px; color: var(--color-text-secondary); }
+</style>
+
+<div class="dash">
+  <div class="filter-row">
+    <span class="filter-label">กรอง:</span>
+    <select id="animalFilter" onchange="updateCharts()">
+      <option value="all">สัตว์ทุกประเภท</option>
+      <option value="Swine">สุกร (Swine)</option>
+      <option value="Chicken">ไก่ (Chicken)</option>
+      <option value="Duck">เป็ด (Duck)</option>
+      <option value="Pigeon">นกพิราบ (Pigeon)</option>
+      <option value="Other">อื่นๆ</option>
+    </select>
+    <select id="orgFilter" onchange="updateCharts()">
+      <option value="all">เชื้อทุกชนิด</option>
+    </select>
+  </div>
+
+  <div class="kpi-grid" id="kpiGrid"></div>
+
+  <div class="charts-row">
+    <div class="card">
+      <div class="card-title">สัดส่วนตามประเภทสัตว์</div>
+      <div style="position:relative;height:220px;"><canvas id="animalChart"></canvas></div>
+    </div>
+    <div class="card">
+      <div class="card-title">เชื้อก่อโรคที่พบบ่อย (Top 10)</div>
+      <div style="position:relative;height:220px;"><canvas id="orgChart"></canvas></div>
+    </div>
+  </div>
+
+  <div class="full-card card">
+    <div class="card-title">อัตราการดื้อยา (%) จำแนกตามยาปฏิชีวนะ — เฉพาะผลที่แปลได้ (SUSC / INTER / RESIST)</div>
+    <div class="legend">
+      <span><span class="leg-dot" style="background:#e24b4a"></span>ดื้อยา (RESIST)</span>
+      <span><span class="leg-dot" style="background:#ef9f27"></span>ค่ากลาง (INTER)</span>
+      <span><span class="leg-dot" style="background:#639922"></span>ไวต่อยา (SUSC)</span>
+    </div>
+    <div class="abx-grid" id="abxGrid"></div>
+  </div>
+
+  <div class="charts-row">
+    <div class="card">
+      <div class="card-title">ผลการทดสอบ (MIC interpretation)</div>
+      <div style="position:relative;height:200px;"><canvas id="valueChart"></canvas></div>
+    </div>
+    <div class="card">
+      <div class="card-title">ตัวอย่างต่อวัน (ม.ค. 2566)</div>
+      <div style="position:relative;height:200px;"><canvas id="dailyChart"></canvas></div>
+    </div>
+  </div>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.js"></script>
+<script>
+const RAW = [
+  {no:1,animal:"Swine",org:"S.SUI",abx:"AMOCLA",val:"SUSC",bu:"สายธุรกิจสุกร ภาคกลาง",date:"2023-01-04"},
+  {no:2,animal:"Swine",org:"S.SUI",abx:"AMPICI",val:"RESIST",bu:"สายธุรกิจสุกร ภาคกลาง",date:"2023-01-04"},
+];
+
+const ANIMAL_DATA = {Swine:2166,Chicken:1900,Duck:475,Pigeon:190,Other:152};
+const ORG_DATA = {"E.COL":1710,"SAL.SP":1254,"S.SUI":228,"S.HYI":152,"E.FAEL":152,"P.AER":133,"B.CER":114,"E.CECO":114,"S.CHR":114,"P.MIR":114};
+const ABX_DATA = [
+  {abx:"TYLO",total:3,r:3,i:0,s:0,rate:100},
+  {abx:"NEOMYC",total:86,r:86,i:0,s:0,rate:100},
+  {abx:"CLINDA",total:231,r:217,i:1,s:13,rate:93.9},
+  {abx:"AMPICI",total:234,r:166,i:1,s:67,rate:70.9},
+  {abx:"TETRA",total:257,r:174,i:6,s:77,rate:67.7},
+  {abx:"PENICI",total:63,r:41,i:6,s:16,rate:65.1},
+  {abx:"KANAMY",total:209,r:132,i:3,s:74,rate:63.2},
+  {abx:"GENTAM",total:238,r:146,i:7,s:85,rate:61.3},
+  {abx:"MARBOF",total:208,r:67,i:10,s:131,rate:32.2},
+  {abx:"TILMIC",total:3,r:1,i:0,s:2,rate:33.3},
+  {abx:"SPECT",total:3,r:1,i:2,s:0,rate:33.3},
+  {abx:"ENROFL",total:215,r:66,i:58,s:91,rate:30.7},
+  {abx:"AMOCLA",total:257,r:59,i:16,s:182,rate:23},
+  {abx:"CEFTIF",total:227,r:55,i:4,s:168,rate:24.2},
+  {abx:"COLIST",total:187,r:22,i:48,s:117,rate:11.8},
+  {abx:"APRAMY",total:33,r:0,i:22,s:11,rate:0},
+  {abx:"TULATH",total:1,r:0,i:0,s:1,rate:0},
+].sort((a,b)=>b.rate-a.rate);
+
+const VALUE_DATA = {NOINTP:2424,RESIST:1236,SUSC:1035,INTER:184,NOTSUS:4};
+const DAILY_DATA = {"Jan 4":304,"Jan 5":532,"Jan 6":323,"Jan 10":38,"Jan 11":171,"Jan 12":76,"Jan 13":209,"Jan 17":589,"Jan 18":133,"Jan 19":304,"Jan 20":342,"Jan 25":152,"Jan 26":380,"Jan 27":684,"Jan 31":646};
+
+const TOTAL = 4883;
+const interp = 1035+1236+184;
+const resistRate = Math.round(1236/interp*100);
+
+const ABX_FULL = {AMOCLA:"Amoxicillin/Clavulanate",AMPICI:"Ampicillin",APRAMY:"Apramycin",CEFTIF:"Ceftiofur",CLINDA:"Clindamycin",COLIST:"Colistin",ENROFL:"Enrofloxacin",GENTAM:"Gentamicin",KANAMY:"Kanamycin",MARBOF:"Marbofloxacin",NEOMYC:"Neomycin",PENICI:"Penicillin",SPECT:"Spectinomycin",TETRA:"Tetracycline",TILMIC:"Tilmicosin",TULATH:"Tulathromycin",TYLO:"Tylosin"};
+
+function buildKPI() {
+  const g = document.getElementById('kpiGrid');
+  const items = [
+    {label:"ตัวอย่างทั้งหมด",val:TOTAL.toLocaleString(),sub:"ม.ค. 2566"},
+    {label:"เชื้อก่อโรคที่ทดสอบ",val:"34 ชนิด",sub:"19 ยาปฏิชีวนะ"},
+    {label:"อัตราดื้อยา (แปลผลได้)",val:resistRate+"%",sub:"จาก "+interp.toLocaleString()+" ตัวอย่าง"},
+    {label:"สายธุรกิจ",val:"27 หน่วย",sub:"5 ประเภทสัตว์"},
+  ];
+  g.innerHTML = items.map(i=>`<div class="kpi"><div class="kpi-label">${i.label}</div><div class="kpi-val">${i.val}</div><div class="kpi-sub">${i.sub}</div></div>`).join('');
+}
+
+let charts = {};
+function destroyChart(id) { if(charts[id]) { charts[id].destroy(); delete charts[id]; } }
+
+function buildAnimalChart() {
+  destroyChart('animal');
+  const ctx = document.getElementById('animalChart');
+  const labels = Object.keys(ANIMAL_DATA);
+  const data = Object.values(ANIMAL_DATA);
+  const colors = ['#5DCAA5','#EF9F27','#378ADD','#D4537E','#888780'];
+  charts['animal'] = new Chart(ctx, {
+    type:'doughnut',
+    data:{labels,datasets:[{data,backgroundColor:colors,borderWidth:1,borderColor:'rgba(255,255,255,0.3)'}]},
+    options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{position:'right',labels:{font:{size:11},boxWidth:12,padding:8}}}}
+  });
+}
+
+function buildOrgChart() {
+  destroyChart('org');
+  const ctx = document.getElementById('orgChart');
+  const labels = Object.keys(ORG_DATA);
+  const data = Object.values(ORG_DATA);
+  charts['org'] = new Chart(ctx, {
+    type:'bar',
+    data:{labels,datasets:[{data,backgroundColor:'#185FA5',borderRadius:3}]},
+    options:{responsive:true,maintainAspectRatio:false,indexAxis:'y',plugins:{legend:{display:false}},scales:{x:{ticks:{font:{size:10}}},y:{ticks:{font:{size:10}}}}}
+  });
+}
+
+function buildAbxGrid() {
+  const g = document.getElementById('abxGrid');
+  g.innerHTML = ABX_DATA.map(d=>{
+    const tot = d.r+d.i+d.s||1;
+    const rp = Math.round(d.r/tot*100);
+    const ip = Math.round(d.i/tot*100);
+    const sp = 100-rp-ip;
+    const name = ABX_FULL[d.abx]||d.abx;
+    return `<div class="abx-row">
+      <div class="abx-name" title="${name}">${d.abx}</div>
+      <div class="abx-bar-wrap">
+        <div class="abx-r" style="width:${rp}%"></div>
+        <div class="abx-i" style="width:${ip}%"></div>
+        <div class="abx-s" style="width:${sp}%"></div>
+      </div>
+      <div class="abx-pct">${d.rate}%</div>
+    </div>`;
+  }).join('');
+}
+
+function buildValueChart() {
+  destroyChart('val');
+  const ctx = document.getElementById('valueChart');
+  const labels = ['ไม่สามารถแปลผล\n(NOINTP)','ดื้อยา\n(RESIST)','ไวต่อยา\n(SUSC)','ค่ากลาง\n(INTER)','ไม่ไวต่อยา\n(NOTSUS)'];
+  const data = [2424,1236,1035,184,4];
+  const colors = ['#888780','#e24b4a','#639922','#ef9f27','#D4537E'];
+  charts['val'] = new Chart(ctx, {
+    type:'doughnut',
+    data:{labels:['NOINTP','RESIST','SUSC','INTER','NOTSUS'],datasets:[{data,backgroundColor:colors,borderWidth:1,borderColor:'rgba(255,255,255,0.3)'}]},
+    options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{position:'right',labels:{font:{size:10},boxWidth:10,padding:6}}}}
+  });
+}
+
+function buildDailyChart() {
+  destroyChart('daily');
+  const ctx = document.getElementById('dailyChart');
+  charts['daily'] = new Chart(ctx, {
+    type:'bar',
+    data:{
+      labels:Object.keys(DAILY_DATA),
+      datasets:[{data:Object.values(DAILY_DATA),backgroundColor:'#1D9E75',borderRadius:3}]
+    },
+    options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{display:false}},scales:{x:{ticks:{font:{size:9},maxRotation:45,autoSkip:false}},y:{ticks:{font:{size:10}}}}}
+  });
+}
+
+function buildOrgSelect() {
+  const sel = document.getElementById('orgFilter');
+  Object.keys(ORG_DATA).forEach(o=>{
+    const opt = document.createElement('option');
+    opt.value = o; opt.textContent = o;
+    sel.appendChild(opt);
+  });
+}
+
+function updateCharts() {
+  buildAnimalChart();
+  buildOrgChart();
+  buildValueChart();
+  buildDailyChart();
+  buildAbxGrid();
+}
+
+buildKPI();
+buildOrgSelect();
+buildAnimalChart();
+buildOrgChart();
+buildAbxGrid();
+buildValueChart();
+buildDailyChart();
+</script>
